@@ -15,6 +15,7 @@
 *& Fecha      | Autor     | Ticket             | Descripcion
 *& ---------- | --------- | ------------------ | ----------------------
 *& 10.12.2026 | ZZMROMEO | <TICKET PENDIENTE> | Creacion del informe
+*& 10.12.2026 | ZZMROMEO | <TICKET PENDIENTE> | Carpetas de salida
 *&---------------------------------------------------------------------*
 *
 * BORRADOR: no se ha validado una descarga correcta en un repositorio
@@ -29,9 +30,16 @@
 * MATERIAL;CENTRO. El material debe estar en el formato interno del
 * sistema. No se aplica relleno de ceros ni conversion por suposicion.
 * Se ejecuta en dialogo SAP GUI para Windows y utiliza una carpeta local.
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: nueva organizacion de las carpetas de salida.
+* Se sustituye el texto anterior:
 * Cada ejecucion crea un directorio nuevo y uno por intento de original.
-* No se reutilizan carpetas existentes. El registro se graba en CSV en
-* la carpeta de ejecucion y se muestra tambien en el ALV.
+* No se reutilizan carpetas existentes.
+* Cada ejecucion crea un directorio nuevo y, dentro de el,
+* Centro_x\Material_y\Certificado_z. No se sobrescriben ficheros.
+* <<< FIN MOD <TICKET PENDIENTE>
+* El registro se graba en CSV en la carpeta de ejecucion y se muestra
+* tambien en el ALV.
 *
 * Elementos de texto necesarios antes de ejecutar:
 * 001 Error al leer el CSV.
@@ -55,6 +63,13 @@
 * 019 No se puede visualizar el resultado en ALV.
 * 020 No se ha podido comprobar la carpeta de ejecucion.
 * 021 No se ha podido guardar el registro CSV.
+* 022 Descargado
+* 023 Revisar
+* 024 Sin fichero
+* 025 Error
+* 026 Centro
+* 027 Material
+* 028 Certificado
 *
 REPORT zpp_cert_dms_masivo.
 
@@ -116,7 +131,10 @@ CLASS lcl_report DEFINITION FINAL.
                         file_id docfile.
 
     CONSTANTS gc_qcpr TYPE bapi_doc_seldrad-dokob VALUE 'QCPR'.
-    CLASS-DATA gv_sequence TYPE i.
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: las carpetas ya no se numeran.
+*    CLASS-DATA gv_sequence TYPE i.
+* <<< FIN MOD <TICKET PENDIENTE>
 
     "! Lee y valida las parejas sin convertir el formato del material.
     "! @parameter iv_csv | Ruta del CSV en el PC.
@@ -157,6 +175,23 @@ CLASS lcl_report DEFINITION FINAL.
       IMPORTING is_file TYPE bapi_doc_files2_keys
                 iv_run_directory TYPE string
       CHANGING cs_result TYPE ty_result.
+
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: crear y nombrar las carpetas centro\material\certificado.
+    "! Crea la carpeta si todavia no existe.
+    "! @parameter iv_directory | Ruta completa; la carpeta padre existe.
+    "! @parameter rv_ok | Indica si la carpeta esta disponible.
+    CLASS-METHODS ensure_directory
+      IMPORTING iv_directory TYPE string
+      RETURNING VALUE(rv_ok) TYPE abap_bool.
+
+    "! Sustituye los caracteres no admitidos en nombres de carpeta.
+    "! @parameter iv_name | Centro, material o certificado.
+    "! @parameter rv_name | Nombre de carpeta valido en el PC.
+    CLASS-METHODS safe_folder_name
+      IMPORTING iv_name TYPE string
+      RETURNING VALUE(rv_name) TYPE string.
+* <<< FIN MOD <TICKET PENDIENTE>
 
     "! Obtiene solo el nombre del original, sin reutilizar rutas historicas.
     "! @parameter iv_docfile | Nombre o ruta almacenada en DMS.
@@ -217,7 +252,10 @@ CLASS lcl_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    CLEAR gv_sequence.
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: las carpetas ya no se numeran.
+*    CLEAR gv_sequence.
+* <<< FIN MOD <TICKET PENDIENTE>
     LOOP AT lt_pairs INTO DATA(ls_pair).
       process_pair( EXPORTING is_pair = ls_pair
                               iv_run_directory = lv_run_directory
@@ -227,6 +265,12 @@ CLASS lcl_report IMPLEMENTATION.
       <result>-system = sy-sysid.
       <result>-client = sy-mandt.
     ENDLOOP.
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: presentar juntos los resultados de cada certificado.
+    SORT lt_results STABLE BY plant material certificate
+                              documenttype documentnumber
+                              documentpart documentversion.
+* <<< FIN MOD <TICKET PENDIENTE>
     write_log( EXPORTING iv_run_directory = lv_run_directory
                CHANGING ct_results = lt_results ).
     display_results( CHANGING ct_results = lt_results ).
@@ -375,6 +419,14 @@ CLASS lcl_report IMPLEMENTATION.
         TO ct_results.
     ENDIF.
     LOOP AT lt_messages INTO DATA(ls_message).
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: no repetir el aviso 26/082; cada certificado sin DMS ya
+* genera su propia fila.
+      IF ls_message-type = 'I' AND ls_message-id = '26'
+         AND ls_message-number = '082'.
+        CONTINUE.
+      ENDIF.
+* <<< FIN MOD <TICKET PENDIENTE>
       APPEND VALUE #( row_number = is_pair-row_number
                       material = is_pair-material plant = is_pair-plant
                       result_type = ls_message-type message_id = ls_message-id
@@ -471,9 +523,52 @@ CLASS lcl_report IMPLEMENTATION.
     ENDIF.
   ENDMETHOD.
 
-  METHOD checkout_original.
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: crear y nombrar las carpetas centro\material\certificado.
+  METHOD ensure_directory.
     DATA lv_exists TYPE abap_bool.
     DATA lv_rc TYPE i.
+
+    cl_gui_frontend_services=>directory_exist(
+      EXPORTING directory = iv_directory
+      RECEIVING result = lv_exists
+      EXCEPTIONS OTHERS = 1 ).
+    IF sy-subrc <> 0.
+      RETURN.
+    ENDIF.
+    IF lv_exists = abap_false.
+      cl_gui_frontend_services=>directory_create(
+        EXPORTING directory = iv_directory
+        CHANGING rc = lv_rc
+        EXCEPTIONS OTHERS = 1 ).
+      IF sy-subrc <> 0 OR lv_rc <> 0.
+        RETURN.
+      ENDIF.
+    ENDIF.
+    rv_ok = abap_true.
+  ENDMETHOD.
+
+  METHOD safe_folder_name.
+    DATA(lv_forbidden) = `\/:*?"<>|`.
+
+    rv_name = iv_name.
+    DO strlen( lv_forbidden ) TIMES.
+      DATA(lv_offset) = sy-index - 1.
+      REPLACE ALL OCCURRENCES OF lv_forbidden+lv_offset(1)
+        IN rv_name WITH '_'.
+    ENDDO.
+    IF rv_name IS INITIAL.
+      rv_name = '_'.
+    ENDIF.
+  ENDMETHOD.
+* <<< FIN MOD <TICKET PENDIENTE>
+
+  METHOD checkout_original.
+    DATA lv_exists TYPE abap_bool.
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: la creacion de carpetas pasa a ensure_directory.
+*    DATA lv_rc TYPE i.
+* <<< FIN MOD <TICKET PENDIENTE>
     DATA ls_checkout TYPE bapi_doc_files2.
     DATA ls_return TYPE bapiret2.
     DATA lt_checked_out TYPE STANDARD TABLE OF bapi_doc_files2 WITH EMPTY KEY.
@@ -485,27 +580,44 @@ CLASS lcl_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    gv_sequence = gv_sequence + 1.
-    DATA(lv_directory) = iv_run_directory && '\' && |{ gv_sequence }|.
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: carpetas centro\material\certificado en lugar de numeradas.
+* Se sustituye la creacion anterior de una carpeta por intento:
+*    gv_sequence = gv_sequence + 1.
+*    DATA(lv_directory) = iv_run_directory && '\' && |{ gv_sequence }|.
+    DATA lt_folders TYPE STANDARD TABLE OF string WITH EMPTY KEY.
+    DATA(lv_directory) = iv_run_directory.
+    lt_folders = VALUE #(
+      ( safe_folder_name( |{ 'Centro'(026) }_{ cs_result-plant }| ) )
+      ( safe_folder_name(
+          |{ 'Material'(027) }_{ cs_result-material }| ) )
+      ( safe_folder_name(
+          |{ 'Certificado'(028) }_{ cs_result-certificate }| ) ) ).
+    LOOP AT lt_folders INTO DATA(lv_folder).
+      lv_directory = lv_directory && '\' && lv_folder.
+      IF ensure_directory( lv_directory ) = abap_false.
+        cs_result-output_path = lv_directory.
+        cs_result-result_type = 'E'.
+        cs_result-detail = TEXT-013.
+        RETURN.
+      ENDIF.
+    ENDLOOP.
     cs_result-output_path = lv_directory && '\' && lv_name.
-    cl_gui_frontend_services=>directory_exist(
-      EXPORTING directory = lv_directory
+
+*   Si el certificado ya tiene un fichero con ese nombre, se antepone
+*   la clave del DMS para no sobrescribirlo.
+    cl_gui_frontend_services=>file_exist(
+      EXPORTING file = cs_result-output_path
       RECEIVING result = lv_exists
       EXCEPTIONS OTHERS = 1 ).
-    IF sy-subrc <> 0 OR lv_exists = abap_true.
-      cs_result-result_type = 'E'.
-      cs_result-detail = TEXT-013.
-      RETURN.
+    IF sy-subrc = 0 AND lv_exists = abap_true.
+      DATA(lv_docnumber) = CONV string( is_file-documentnumber ).
+      SHIFT lv_docnumber LEFT DELETING LEADING '0'.
+      lv_name = |{ lv_docnumber }_{ is_file-documentpart }_|
+             && |{ is_file-documentversion }_{ lv_name }|.
+      cs_result-output_path = lv_directory && '\' && lv_name.
     ENDIF.
-    cl_gui_frontend_services=>directory_create(
-      EXPORTING directory = lv_directory
-      CHANGING rc = lv_rc
-      EXCEPTIONS OTHERS = 1 ).
-    IF sy-subrc <> 0 OR lv_rc <> 0.
-      cs_result-result_type = 'E'.
-      cs_result-detail = TEXT-013.
-      RETURN.
-    ENDIF.
+* <<< FIN MOD <TICKET PENDIENTE>
 
     CLEAR lv_exists.
     cl_gui_frontend_services=>file_exist(
@@ -525,8 +637,16 @@ CLASS lcl_report IMPLEMENTATION.
 
     ls_checkout = CORRESPONDING #( is_file ).
     ls_checkout-docfile = lv_name.
-    DATA(lv_originalpath) = CONV bapi_doc_aux-filename( lv_directory ).
-    IF strlen( lv_directory ) > strlen( lv_originalpath ).
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: la BAPI une ruta y nombre; sin la barra final el fichero se
+* guarda fuera de su carpeta, con el nombre de esta como prefijo.
+* Se sustituyen las sentencias anteriores:
+*    DATA(lv_originalpath) = CONV bapi_doc_aux-filename( lv_directory ).
+*    IF strlen( lv_directory ) > strlen( lv_originalpath ).
+    DATA(lv_checkout_path) = lv_directory && '\'.
+    DATA(lv_originalpath) = CONV bapi_doc_aux-filename( lv_checkout_path ).
+    IF strlen( lv_checkout_path ) > strlen( lv_originalpath ).
+* <<< FIN MOD <TICKET PENDIENTE>
       cs_result-result_type = 'E'.
       cs_result-detail = TEXT-013.
       RETURN.
@@ -592,16 +712,58 @@ CLASS lcl_report IMPLEMENTATION.
       RETURN.
     ENDIF.
 
-    APPEND 'SISTEMA;MANDANTE;FILA;MATERIAL;CENTRO;CERTIFICADO;TIPO_CERTIFICADO;'
-        && 'TIPO_DMS;NUMERO_DMS;PARTE;VERSION;TIPO_ORIGINAL;ID_APLICACION;'
-        && 'ID_FICHERO;ORIGINAL;RUTA;PARCIAL;TIPO_RESULTADO;ID_MENSAJE;'
-        && 'NUM_MENSAJE;PARAMETRO_MENSAJE;FILA_MENSAJE;DETALLE' TO lt_csv.
+* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
+* Motivo: estado legible y datos principales en las primeras columnas.
+* Se sustituye la composicion anterior:
+*    APPEND 'SISTEMA;MANDANTE;FILA;MATERIAL;CENTRO;CERTIFICADO;TIPO_CERTIFICADO;'
+*        && 'TIPO_DMS;NUMERO_DMS;PARTE;VERSION;TIPO_ORIGINAL;ID_APLICACION;'
+*        && 'ID_FICHERO;ORIGINAL;RUTA;PARCIAL;TIPO_RESULTADO;ID_MENSAJE;'
+*        && 'NUM_MENSAJE;PARAMETRO_MENSAJE;FILA_MENSAJE;DETALLE' TO lt_csv.
+*    LOOP AT ct_results INTO DATA(ls_result).
+*      DATA(lv_line) = csv_cell( CONV string( ls_result-system ) ) && ';'
+*        && csv_cell( CONV string( ls_result-client ) ) && ';'
+*        && csv_cell( |{ ls_result-row_number }| ) && ';'
+*        && csv_cell( CONV string( ls_result-material ) ) && ';'
+*        && csv_cell( CONV string( ls_result-plant ) ) && ';'
+*        && csv_cell( COND string( WHEN ls_result-certificate IS INITIAL
+*                                  THEN ``
+*                                  ELSE CONV string( ls_result-certificate ) ) ) && ';'
+*        && csv_cell( CONV string( ls_result-certificate_type ) ) && ';'
+*        && csv_cell( CONV string( ls_result-documenttype ) ) && ';'
+*        && csv_cell( CONV string( ls_result-documentnumber ) ) && ';'
+*        && csv_cell( CONV string( ls_result-documentpart ) ) && ';'
+*        && csv_cell( CONV string( ls_result-documentversion ) ) && ';'
+*        && csv_cell( CONV string( ls_result-originaltype ) ) && ';'
+*        && csv_cell( CONV string( ls_result-application_id ) ) && ';'
+*        && csv_cell( CONV string( ls_result-file_id ) ) && ';'
+*        && csv_cell( CONV string( ls_result-original_name ) ) && ';'
+*        && csv_cell( ls_result-output_path ) && ';'
+*        && csv_cell( CONV string( ls_result-partial ) ) && ';'
+*        && csv_cell( CONV string( ls_result-result_type ) ) && ';'
+*        && csv_cell( CONV string( ls_result-message_id ) ) && ';'
+*        && csv_cell( COND string( WHEN ls_result-message_id IS INITIAL
+*                                  THEN ``
+*                                  ELSE CONV string( ls_result-message_number ) ) ) && ';'
+*        && csv_cell( CONV string( ls_result-message_parameter ) ) && ';'
+*        && csv_cell( COND string( WHEN ls_result-message_row IS INITIAL
+*                                  THEN `` ELSE |{ ls_result-message_row }| ) ) && ';'
+*        && csv_cell( ls_result-detail ).
+*      APPEND lv_line TO lt_csv.
+*    ENDLOOP.
+    APPEND 'ESTADO;CENTRO;MATERIAL;CERTIFICADO;TIPO_CERTIFICADO;'
+        && 'TIPO_DMS;NUMERO_DMS;PARTE;VERSION;FICHERO;DETALLE;RUTA;'
+        && 'PARCIAL;TIPO_RESULTADO;ID_MENSAJE;NUM_MENSAJE;'
+        && 'PARAMETRO_MENSAJE;FILA_MENSAJE;TIPO_ORIGINAL;ID_APLICACION;'
+        && 'ID_FICHERO;FILA_CSV;SISTEMA;MANDANTE' TO lt_csv.
     LOOP AT ct_results INTO DATA(ls_result).
-      DATA(lv_line) = csv_cell( CONV string( ls_result-system ) ) && ';'
-        && csv_cell( CONV string( ls_result-client ) ) && ';'
-        && csv_cell( |{ ls_result-row_number }| ) && ';'
-        && csv_cell( CONV string( ls_result-material ) ) && ';'
+      DATA(lv_status) = COND string(
+        WHEN ls_result-result_type = 'S' THEN 'Descargado'(022)
+        WHEN ls_result-result_type = 'W' THEN 'Revisar'(023)
+        WHEN ls_result-result_type = 'I' THEN 'Sin fichero'(024)
+        ELSE 'Error'(025) ).
+      DATA(lv_line) = csv_cell( lv_status ) && ';'
         && csv_cell( CONV string( ls_result-plant ) ) && ';'
+        && csv_cell( CONV string( ls_result-material ) ) && ';'
         && csv_cell( COND string( WHEN ls_result-certificate IS INITIAL
                                   THEN ``
                                   ELSE CONV string( ls_result-certificate ) ) ) && ';'
@@ -610,10 +772,8 @@ CLASS lcl_report IMPLEMENTATION.
         && csv_cell( CONV string( ls_result-documentnumber ) ) && ';'
         && csv_cell( CONV string( ls_result-documentpart ) ) && ';'
         && csv_cell( CONV string( ls_result-documentversion ) ) && ';'
-        && csv_cell( CONV string( ls_result-originaltype ) ) && ';'
-        && csv_cell( CONV string( ls_result-application_id ) ) && ';'
-        && csv_cell( CONV string( ls_result-file_id ) ) && ';'
         && csv_cell( CONV string( ls_result-original_name ) ) && ';'
+        && csv_cell( ls_result-detail ) && ';'
         && csv_cell( ls_result-output_path ) && ';'
         && csv_cell( CONV string( ls_result-partial ) ) && ';'
         && csv_cell( CONV string( ls_result-result_type ) ) && ';'
@@ -624,9 +784,15 @@ CLASS lcl_report IMPLEMENTATION.
         && csv_cell( CONV string( ls_result-message_parameter ) ) && ';'
         && csv_cell( COND string( WHEN ls_result-message_row IS INITIAL
                                   THEN `` ELSE |{ ls_result-message_row }| ) ) && ';'
-        && csv_cell( ls_result-detail ).
+        && csv_cell( CONV string( ls_result-originaltype ) ) && ';'
+        && csv_cell( CONV string( ls_result-application_id ) ) && ';'
+        && csv_cell( CONV string( ls_result-file_id ) ) && ';'
+        && csv_cell( |{ ls_result-row_number }| ) && ';'
+        && csv_cell( CONV string( ls_result-system ) ) && ';'
+        && csv_cell( CONV string( ls_result-client ) ).
       APPEND lv_line TO lt_csv.
     ENDLOOP.
+* <<< FIN MOD <TICKET PENDIENTE>
 
     cl_gui_frontend_services=>gui_download(
       EXPORTING filename = lv_logfile filetype = 'ASC' codepage = '4110'
