@@ -15,7 +15,6 @@
 *& Fecha      | Autor     | Ticket             | Descripcion
 *& ---------- | --------- | ------------------ | ----------------------
 *& 10.12.2026 | ZZMROMEO | <TICKET PENDIENTE> | Creacion del informe
-*& 10.12.2026 | ZZMROMEO | <TICKET PENDIENTE> | Destinos y ruta checkout
 *&---------------------------------------------------------------------*
 *
 * BORRADOR: no se ha validado una descarga correcta en un repositorio
@@ -59,38 +58,18 @@
 *
 REPORT zpp_cert_dms_masivo.
 
-* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
-* Motivo: probar el checkout con ruta corta y destinos de transferencia.
-* Se sustituye la declaracion anterior:
-* PARAMETERS:
-*   p_csv TYPE rlgrap-filename LOWER CASE OBLIGATORY,
-*   p_dest TYPE rlgrap-filename LOWER CASE OBLIGATORY.
 PARAMETERS:
   p_csv TYPE rlgrap-filename LOWER CASE OBLIGATORY,
-  p_dest TYPE rlgrap-filename LOWER CASE OBLIGATORY
-              DEFAULT 'C:\temp\dms\',
-  p_http TYPE rfcdes-rfcdest DEFAULT 'SAPHTTPA',
-  p_ftp TYPE rfcdes-rfcdest DEFAULT 'SAPFTPA'.
-* <<< FIN MOD <TICKET PENDIENTE>
+  p_dest TYPE rlgrap-filename LOWER CASE OBLIGATORY.
 
 CLASS lcl_report DEFINITION FINAL.
   PUBLIC SECTION.
     "! Ejecuta la consulta y la descarga desde SAP GUI.
     "! @parameter iv_csv | Ruta del CSV en el equipo del usuario.
     "! @parameter iv_destination | Carpeta de salida existente en el PC.
-* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
-* Motivo: recibir los destinos de transferencia del checkout.
-    "! @parameter iv_http_dest | Destino HTTP; vacio para no informarlo.
-    "! @parameter iv_ftp_dest | Destino FTP; vacio para no informarlo.
-* <<< FIN MOD <TICKET PENDIENTE>
     CLASS-METHODS run
       IMPORTING iv_csv         TYPE string
-                iv_destination TYPE string
-* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
-* Motivo: recibir los destinos de transferencia del checkout.
-                iv_http_dest   TYPE rfcdes-rfcdest
-                iv_ftp_dest    TYPE rfcdes-rfcdest.
-* <<< FIN MOD <TICKET PENDIENTE>
+                iv_destination TYPE string.
 
   PRIVATE SECTION.
     TYPES:
@@ -138,11 +117,6 @@ CLASS lcl_report DEFINITION FINAL.
 
     CONSTANTS gc_qcpr TYPE bapi_doc_seldrad-dokob VALUE 'QCPR'.
     CLASS-DATA gv_sequence TYPE i.
-* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
-* Motivo: conservar los destinos durante la ejecucion.
-    CLASS-DATA gv_http_dest TYPE rfcdes-rfcdest.
-    CLASS-DATA gv_ftp_dest TYPE rfcdes-rfcdest.
-* <<< FIN MOD <TICKET PENDIENTE>
 
     "! Lee y valida las parejas sin convertir el formato del material.
     "! @parameter iv_csv | Ruta del CSV en el PC.
@@ -218,12 +192,6 @@ CLASS lcl_report IMPLEMENTATION.
     DATA lv_run_directory TYPE string.
     DATA lv_error TYPE string.
     DATA lv_ok TYPE abap_bool.
-
-* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
-* Motivo: conservar los destinos para cada checkout.
-    gv_http_dest = iv_http_dest.
-    gv_ftp_dest = iv_ftp_dest.
-* <<< FIN MOD <TICKET PENDIENTE>
 
     read_pairs( EXPORTING iv_csv = iv_csv
                 IMPORTING et_pairs = lt_pairs ev_ok = lv_ok
@@ -557,15 +525,8 @@ CLASS lcl_report IMPLEMENTATION.
 
     ls_checkout = CORRESPONDING #( is_file ).
     ls_checkout-docfile = lv_name.
-* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
-* Motivo: enviar la ruta del checkout terminada en barra.
-* Se sustituyen las sentencias anteriores:
-*    DATA(lv_originalpath) = CONV bapi_doc_aux-filename( lv_directory ).
-*    IF strlen( lv_directory ) > strlen( lv_originalpath ).
-    DATA(lv_checkout_path) = lv_directory && '\'.
-    DATA(lv_originalpath) = CONV bapi_doc_aux-filename( lv_checkout_path ).
-    IF strlen( lv_checkout_path ) > strlen( lv_originalpath ).
-* <<< FIN MOD <TICKET PENDIENTE>
+    DATA(lv_originalpath) = CONV bapi_doc_aux-filename( lv_directory ).
+    IF strlen( lv_directory ) > strlen( lv_originalpath ).
       cs_result-result_type = 'E'.
       cs_result-detail = TEXT-013.
       RETURN.
@@ -581,11 +542,6 @@ CLASS lcl_report IMPLEMENTATION.
                 getcomponents = space
                 originalpath = lv_originalpath
                 getheader = abap_true
-* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
-* Motivo: informar los destinos de transferencia.
-                pf_http_dest = gv_http_dest
-                pf_ftp_dest = gv_ftp_dest
-* <<< FIN MOD <TICKET PENDIENTE>
       IMPORTING return = ls_return
       TABLES documentfiles = lt_checked_out.
 
@@ -697,13 +653,5 @@ CLASS lcl_report IMPLEMENTATION.
 ENDCLASS.
 
 START-OF-SELECTION.
-* >>> INI MOD <TICKET PENDIENTE> - ZZMROMEO - 10.12.2026
-* Motivo: pasar los destinos de transferencia.
-* Se sustituye la llamada anterior:
-*  lcl_report=>run( iv_csv = CONV string( p_csv )
-*                   iv_destination = CONV string( p_dest ) ).
   lcl_report=>run( iv_csv = CONV string( p_csv )
-                   iv_destination = CONV string( p_dest )
-                   iv_http_dest = p_http
-                   iv_ftp_dest = p_ftp ).
-* <<< FIN MOD <TICKET PENDIENTE>
+                   iv_destination = CONV string( p_dest ) ).
